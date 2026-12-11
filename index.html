@@ -1148,12 +1148,18 @@ textarea { resize: vertical; }
   clip-path: shape(from 0 100%, line to 0 82%,
     curve to 22% 8% with 0 46% / 3% 16%, line to 78% 8%,
     curve to 100% 82% with 97% 16% / 100% 46%, line to 100% 100%, close);
-  background:
-    linear-gradient(to bottom, var(--black) 24%, color-mix(in srgb, var(--black) 65%, transparent) 48%,
-      color-mix(in srgb, var(--black) 23%, transparent) 69%, transparent 87%),
+  /* Shade the solid sheet without letting the moving wall show through it. */
+  --sheet-shadow: linear-gradient(to bottom, rgb(0 0 0 / .78) 8%, rgb(0 0 0 / .64) 28%,
+    rgb(0 0 0 / .33) 50%, rgb(0 0 0 / .09) 72%, transparent 89%);
+  background-color: var(--sheet);
+  background-image: var(--sheet-shadow),
     radial-gradient(ellipse 73% 72% at 50% 96%, var(--sheet) 0%,
       color-mix(in srgb, var(--sheet) 86%, var(--sheet-edge)) 42%,
       color-mix(in srgb, var(--sheet) 48%, var(--sheet-edge)) 74%, var(--sheet-edge));
+}
+:root[data-theme="spy"] .paper-surface {
+  --sheet-shadow: linear-gradient(to bottom, var(--black) 24%, color-mix(in srgb, var(--black) 65%, transparent) 48%,
+    color-mix(in srgb, var(--black) 23%, transparent) 69%, transparent 87%);
   mask-image: linear-gradient(to bottom, transparent 21%, color-mix(in srgb, var(--paper) 2%, transparent) 25%,
     color-mix(in srgb, var(--paper) 9%, transparent) 31%, color-mix(in srgb, var(--paper) 23%, transparent) 39%, color-mix(in srgb, var(--paper) 48%, transparent) 49%,
     color-mix(in srgb, var(--paper) 80%, transparent) 62%, var(--paper) 78%);
@@ -2143,13 +2149,22 @@ textarea { resize: vertical; }
   isolation: isolate;
 }
 
+.home > .feature {
+  z-index: 1;
+}
+
+.home > .site-header {
+  z-index: 2;
+}
+
 .hero-video {
-  --hero-video-edge-fade: 12%;
   position: absolute;
-  z-index: -1;
+  z-index: 0;
   inset: 0;
   overflow: hidden;
+  container-type: size;
   pointer-events: none;
+  background: var(--black);
   opacity: 0;
   transition: opacity 450ms ease;
 }
@@ -2158,60 +2173,50 @@ textarea { resize: vertical; }
   opacity: 1;
 }
 
-.hero-video[data-portrait] {
-  --hero-video-edge-fade: 6%;
+.hero-video canvas,
+.hero-video::before,
+.hero-video::after {
+  position: absolute;
+  inset: 0;
+}
+
+.hero-video canvas {
+  width: 100%;
+  height: 100%;
 }
 
 .hero-video video {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center;
-  filter: brightness(.54);
-  -webkit-mask-image: linear-gradient(to right,
-    transparent,
-    #000 var(--hero-video-edge-fade),
-    #000 calc(100% - var(--hero-video-edge-fade)),
-    transparent);
-  mask-image: linear-gradient(to right,
-    transparent,
-    #000 var(--hero-video-edge-fade),
-    #000 calc(100% - var(--hero-video-edge-fade)),
-    transparent);
+  top: 28%;
+  left: 50%;
+  transform: translate(-50%, -28%);
+  width: min(100%, 177.777778cqh);
+  height: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
 }
 
-@media (orientation: landscape) {
-  .hero-video[data-portrait] video {
-    inset-inline: 50% auto;
-    width: auto;
-    max-width: 100%;
-    aspect-ratio: 9 / 16;
-    object-fit: contain;
-    transform: translateX(-50%);
-  }
+.hero-video[data-portrait] video {
+  width: min(100%, 56.25cqh);
+  aspect-ratio: 9 / 16;
 }
 
 .hero-video::before,
 .hero-video::after {
   content: "";
-  position: absolute;
-  inset: 0;
 }
 
 .hero-video::before {
   z-index: 1;
   background: url("https://design-ball.wonhee7307.chatgpt.site/assets/hero-grain.png") center / 128px 128px;
-  opacity: .25;
+  opacity: .14;
 }
 
-/* Keep the lettering and paper legible as the footage fades into the wall. */
 .hero-video::after {
   z-index: 2;
   background: linear-gradient(to bottom,
-    rgb(0 0 0 / .55) 0%, transparent 26%, transparent 40%,
-    rgb(0 0 0 / .65) 70%, var(--black) 96%);
+    rgb(0 0 0 / .55), rgb(0 0 0 / .28) 28%,
+    rgb(0 0 0 / .22) 45%, rgb(0 0 0 / .46) 100%);
 }
 
 :root[data-theme="spy"] .hero-video {
@@ -2361,6 +2366,65 @@ textarea { resize: vertical; }
   const available = () => root.dataset.theme !== "spy" && !motion.matches;
   let intro = false;
 
+  function extendFilmEdges() {
+    const canvas = document.createElement("canvas");
+    canvas.width = 192;
+    canvas.height = 128;
+    const context = canvas.getContext("2d", { alpha: false });
+    if (!context) return;
+    backdrop.insertBefore(canvas, video);
+
+    const frameCallbacks = typeof video.requestVideoFrameCallback === "function";
+    let edges = "";
+    let nextFrame = null;
+
+    function cancelFrame() {
+      if (nextFrame !== null) video.cancelVideoFrameCallback(nextFrame);
+      nextFrame = null;
+    }
+
+    function paint() {
+      if (!edges || video.readyState < 2 || document.hidden || !available() || video.paused || video.ended) return;
+      const w = video.videoWidth;
+      const h = video.videoHeight;
+      const cw = canvas.width;
+      const ch = canvas.height;
+      // The two strips meet beneath the native video. Only its outermost
+      // pixels are extended into the wall; the original frame stays sharp.
+      if (edges === "sides") {
+        context.drawImage(video, 0, 0, 1, h, 0, 0, cw / 2, ch);
+        context.drawImage(video, w - 1, 0, 1, h, cw / 2, 0, cw / 2, ch);
+      } else {
+        const split = Math.round(ch * .28);
+        context.drawImage(video, 0, 0, w, 1, 0, 0, cw, split);
+        context.drawImage(video, 0, h - 1, w, 1, 0, split, cw, ch - split);
+      }
+      if (frameCallbacks && nextFrame === null) {
+        nextFrame = video.requestVideoFrameCallback(() => {
+          nextFrame = null;
+          paint();
+        });
+      }
+    }
+
+    function fit() {
+      cancelFrame();
+      const fittedWidth = backdrop.clientHeight * video.videoWidth / video.videoHeight;
+      const difference = backdrop.clientWidth - fittedWidth;
+      edges = Math.abs(difference) > .5 ? (difference > 0 ? "sides" : "ends") : "";
+      paint();
+    }
+
+    if (typeof ResizeObserver === "function") new ResizeObserver(fit).observe(backdrop);
+    else window.addEventListener("resize", fit);
+    video.addEventListener("loadedmetadata", fit);
+    video.addEventListener("playing", fit);
+    video.addEventListener("pause", cancelFrame);
+    video.addEventListener("emptied", cancelFrame);
+    video.addEventListener("ended", cancelFrame);
+    if (!frameCallbacks) video.addEventListener("timeupdate", paint);
+  }
+
   function shouldAutoPlayIntro() {
     const url = new URL(location.href);
     if (!available() || url.hash || url.searchParams.has("before") || url.searchParams.has("notice")) return false;
@@ -2457,6 +2521,7 @@ textarea { resize: vertical; }
     }
   });
 
+  extendFilmEdges();
   if (shouldAutoPlayIntro()) startIntro();
   else sync();
 })();
