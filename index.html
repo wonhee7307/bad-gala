@@ -2276,7 +2276,7 @@ textarea { resize: vertical; }
       </div>
     </header>
     <div class="hero-video" aria-hidden="true">
-      <video data-hero-video-frame data-mobile-src="https://design-ball.wonhee7307.chatgpt.site/intro/gala-mobile-a23ad277.mp4" muted loop playsinline preload="metadata" tabindex="-1"></video>
+      <video data-hero-video-frame data-desktop-src="./gala-background-desktop.mp4" data-mobile-src="./gala-background-mobile.mp4" muted loop playsinline preload="metadata" tabindex="-1"></video>
     </div>
     <div class="feature"><section id="wall" class="typewriter" aria-label="Chat" data-chat
     data-first="0" data-last="0" data-more="false" data-open="true" data-history="false">
@@ -2498,7 +2498,7 @@ textarea { resize: vertical; }
       return;
     }
 
-    const source = mobile.matches ? video.dataset.mobileSrc : "https://design-ball.wonhee7307.chatgpt.site/intro/gala-desktop.mp4";
+    const source = mobile.matches ? video.dataset.mobileSrc : video.dataset.desktopSrc;
     if (video.getAttribute("src") !== source) {
       delete backdrop.dataset.playing;
       backdrop.toggleAttribute("data-portrait", mobile.matches);

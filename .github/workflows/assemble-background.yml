@@ -1,4 +1,4 @@
-name: Assemble background films
+name: Render BAD Gala background films
 
 'on':
   push:
@@ -8,42 +8,84 @@ permissions:
   contents: write
 
 jobs:
-  assemble:
-    runs-on: ubuntu-latest
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Reassemble films and prepare the clean commit
+
+      - name: Install renderer dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null || ! /usr/bin/python3 -c 'import numpy'; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg python3-numpy
+          fi
+
+      - name: Download and verify published originals
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          url=https://design-ball.wonhee7307.chatgpt.site/intro
+          curl --fail --location --silent --show-error --retry 3 --proto '=https' --proto-redir '=https' "$url/gala-desktop.mp4" --output desktop-source.mp4
+          curl --fail --location --silent --show-error --retry 3 --proto '=https' --proto-redir '=https' "$url/gala-mobile-a23ad277.mp4" --output mobile-source.mp4
+          sha256sum --check <<'HASHES'
+          26ea89a52ffc39aba209b4f22d13990c2093af723ddcf8224bc8d27e289221e0  desktop-source.mp4
+          a23ad2774a35ecc8ce7391d14ce1b654db194a739c0c9b92b75f17a38963f5a7  mobile-source.mp4
+          HASHES
+
+      - name: Render desktop and mobile MP4s
+        shell: bash
+        run: |
+          set -euo pipefail
+          for format in desktop mobile; do
+            source="$RUNNER_TEMP/$format-source.mp4"
+            output="$RUNNER_TEMP/gala-background-$format.mp4"
+            /usr/bin/python3 scripts/render-background.py "$source" "$output"
+            ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,duration -of csv=p=0 "$output"
+          done
+
+      - name: Prepare release branch
         shell: bash
         env:
           BASE_COMMIT: 49d6a7043076bb1ca022bda2ec1f2497c563b30e
-          LC_ALL: C
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          export GIT_INDEX_FILE="$RUNNER_TEMP/gala-film-index"
+          export GIT_INDEX_FILE="$RUNNER_TEMP/gala-release-index"
           git read-tree "$BASE_COMMIT"
           git update-index --add --cacheinfo "100644,$(git rev-parse HEAD:index.html),index.html"
-
           for format in desktop mobile; do
-            case "$format" in
-              desktop) expected=4283850de7a2d20818dee1044aaa683ae0c1e989 ;;
-              mobile) expected=6aea36de6e5ed9b07399e559a61673964754fdbd ;;
-            esac
-            parts=(.transport/"$format"/*.bin)
-            (( ${#parts[@]} > 0 ))
             file="gala-background-$format.mp4"
-            cat "${parts[@]}" > "$RUNNER_TEMP/$file"
-            actual=$(git hash-object -w -- "$RUNNER_TEMP/$file")
-            [[ "$actual" == "$expected" ]] || { echo "Incorrect $format film hash: $actual"; exit 1; }
-            git update-index --add --cacheinfo "100644,$actual,$file"
+            blob=$(git hash-object -w -- "$RUNNER_TEMP/$file")
+            git update-index --add --cacheinfo "100644,$blob,$file"
           done
-
           tree=$(git write-tree)
           export GIT_AUTHOR_DATE="$(git show -s --format=%cI HEAD)"
           export GIT_COMMITTER_DATE="$GIT_AUTHOR_DATE"
           prepared=$(git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-            commit-tree "$tree" -p "$BASE_COMMIT" -m "Play the unmasked background films on desktop and mobile")
+            commit-tree "$tree" -p "$BASE_COMMIT" -m "Play the gallery films without the circular opening and closing effects")
           git push origin "$prepared:refs/heads/prepared-background-films"
           echo "Prepared $prepared"
+
+      - name: Verify anonymous playback assets after Pages publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=https://wonhee7307.github.io/bad-gala-homepage
+          for attempt in {1..50}; do
+            if curl --silent --fail --location "$base/gala-background-mobile.mp4?build=$GITHUB_SHA" --output "$RUNNER_TEMP/check-mobile.mp4" && cmp --silent "$RUNNER_TEMP/check-mobile.mp4" "$RUNNER_TEMP/gala-background-mobile.mp4"; then
+              curl --fail --location --silent --show-error "$base/gala-background-desktop.mp4?build=$GITHUB_SHA" --output "$RUNNER_TEMP/check-desktop.mp4"
+              cmp "$RUNNER_TEMP/check-desktop.mp4" "$RUNNER_TEMP/gala-background-desktop.mp4"
+              curl --fail --location --silent --show-error "$base/?build=$GITHUB_SHA" --output "$RUNNER_TEMP/check-index.html"
+              grep -Fq 'data-desktop-src="./gala-background-desktop.mp4"' "$RUNNER_TEMP/check-index.html"
+              grep -Fq 'data-mobile-src="./gala-background-mobile.mp4"' "$RUNNER_TEMP/check-index.html"
+              echo 'Both public MP4 downloads match the rendered files byte for byte.'
+              exit 0
+            fi
+            sleep 7
+          done
+          exit 1
