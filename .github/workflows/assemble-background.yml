@@ -1,0 +1,49 @@
+name: Assemble background films
+
+'on':
+  push:
+    branches: [background-film-transfer]
+
+permissions:
+  contents: write
+
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Reassemble films and prepare the clean commit
+        shell: bash
+        env:
+          BASE_COMMIT: 49d6a7043076bb1ca022bda2ec1f2497c563b30e
+          LC_ALL: C
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          export GIT_INDEX_FILE="$RUNNER_TEMP/gala-film-index"
+          git read-tree "$BASE_COMMIT"
+          git update-index --add --cacheinfo "100644,$(git rev-parse HEAD:index.html),index.html"
+
+          for format in desktop mobile; do
+            case "$format" in
+              desktop) expected=4283850de7a2d20818dee1044aaa683ae0c1e989 ;;
+              mobile) expected=6aea36de6e5ed9b07399e559a61673964754fdbd ;;
+            esac
+            parts=(.transport/"$format"/*.bin)
+            (( ${#parts[@]} > 0 ))
+            file="gala-background-$format.mp4"
+            cat "${parts[@]}" > "$RUNNER_TEMP/$file"
+            actual=$(git hash-object -w -- "$RUNNER_TEMP/$file")
+            [[ "$actual" == "$expected" ]] || { echo "Incorrect $format film hash: $actual"; exit 1; }
+            git update-index --add --cacheinfo "100644,$actual,$file"
+          done
+
+          tree=$(git write-tree)
+          export GIT_AUTHOR_DATE="$(git show -s --format=%cI HEAD)"
+          export GIT_COMMITTER_DATE="$GIT_AUTHOR_DATE"
+          prepared=$(git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit-tree "$tree" -p "$BASE_COMMIT" -m "Play the unmasked background films on desktop and mobile")
+          git push origin "$prepared:refs/heads/prepared-background-films"
+          echo "Prepared $prepared"
