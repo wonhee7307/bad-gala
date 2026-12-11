@@ -1134,6 +1134,18 @@ textarea { resize: vertical; }
     color-mix(in srgb, var(--wall-spill) 23%, transparent), transparent 100%);
 }
 .chat-paper::before { content: ""; flex: 0 0 var(--program-space); }
+/* The wall darkens behind the carriage before the paper enters the light. */
+:root:not([data-theme="spy"]) .hero-video[data-playing] + .feature .chat-paper::after {
+  content: "";
+  position: absolute;
+  z-index: -2;
+  inset: 0 -8%;
+  pointer-events: none;
+  background: radial-gradient(ellipse 75% 98% at 50% 100%,
+    #000 69%, rgb(0 0 0 / .98) 73%, rgb(0 0 0 / .88) 77%,
+    rgb(0 0 0 / .60) 82%, rgb(0 0 0 / .25) 89%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent, #000 10%, #000 90%, transparent);
+}
 .paper-surface {
   position: absolute;
   z-index: -1;
@@ -1148,18 +1160,12 @@ textarea { resize: vertical; }
   clip-path: shape(from 0 100%, line to 0 82%,
     curve to 22% 8% with 0 46% / 3% 16%, line to 78% 8%,
     curve to 100% 82% with 97% 16% / 100% 46%, line to 100% 100%, close);
-  /* Shade the solid sheet without letting the moving wall show through it. */
-  --sheet-shadow: linear-gradient(to bottom, rgb(0 0 0 / .78) 8%, rgb(0 0 0 / .64) 28%,
-    rgb(0 0 0 / .33) 50%, rgb(0 0 0 / .09) 72%, transparent 89%);
-  background-color: var(--sheet);
-  background-image: var(--sheet-shadow),
+  background:
+    linear-gradient(to bottom, var(--black) 24%, color-mix(in srgb, var(--black) 65%, transparent) 48%,
+      color-mix(in srgb, var(--black) 23%, transparent) 69%, transparent 87%),
     radial-gradient(ellipse 73% 72% at 50% 96%, var(--sheet) 0%,
       color-mix(in srgb, var(--sheet) 86%, var(--sheet-edge)) 42%,
       color-mix(in srgb, var(--sheet) 48%, var(--sheet-edge)) 74%, var(--sheet-edge));
-}
-:root[data-theme="spy"] .paper-surface {
-  --sheet-shadow: linear-gradient(to bottom, var(--black) 24%, color-mix(in srgb, var(--black) 65%, transparent) 48%,
-    color-mix(in srgb, var(--black) 23%, transparent) 69%, transparent 87%);
   mask-image: linear-gradient(to bottom, transparent 21%, color-mix(in srgb, var(--paper) 2%, transparent) 25%,
     color-mix(in srgb, var(--paper) 9%, transparent) 31%, color-mix(in srgb, var(--paper) 23%, transparent) 39%, color-mix(in srgb, var(--paper) 48%, transparent) 49%,
     color-mix(in srgb, var(--paper) 80%, transparent) 62%, var(--paper) 78%);
@@ -2201,6 +2207,20 @@ textarea { resize: vertical; }
   aspect-ratio: 9 / 16;
 }
 
+/* Feather only a join with the sampled wall. Edges on the viewport stay intact. */
+.hero-video[data-wall-edges="ends"] video {
+  --wall-join: linear-gradient(to bottom, transparent, #000 4%, #000 96%, transparent);
+}
+
+.hero-video[data-wall-edges="sides"] video {
+  --wall-join: linear-gradient(to right, transparent, #000 4%, #000 96%, transparent);
+}
+
+.hero-video[data-wall-edges] video {
+  -webkit-mask-image: var(--wall-join);
+  mask-image: var(--wall-join);
+}
+
 .hero-video::before,
 .hero-video::after {
   content: "";
@@ -2412,6 +2432,8 @@ textarea { resize: vertical; }
       const fittedWidth = backdrop.clientHeight * video.videoWidth / video.videoHeight;
       const difference = backdrop.clientWidth - fittedWidth;
       edges = Math.abs(difference) > .5 ? (difference > 0 ? "sides" : "ends") : "";
+      if (edges) backdrop.dataset.wallEdges = edges;
+      else delete backdrop.dataset.wallEdges;
       paint();
     }
 
